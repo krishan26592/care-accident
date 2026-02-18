@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Accident Simulator Demo</title>
+  <style>
+    :root{--bg:#f4f6f8;--card:#fff;--accent:#e74c3c;--ok:#2ecc71;--muted:#7f8c8d}
+    body{font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center}
+    .card{width:760px;max-width:96%;background:var(--card);padding:22px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.06)}
+    h1{margin:0 0 6px;font-size:20px}
+    p.lead{margin:0 0 18px;color:#333}
+    .controls{display:flex;gap:10px;align-items:center}
+    button{border:0;padding:10px 14px;border-radius:8px;font-size:15px;cursor:pointer}
+    .danger{background:var(--accent);color:#fff}
+    .ok{background:var(--ok);color:#fff}
+    .muted{background:#ecf0f1;color:#333}
+    .cols{display:flex;gap:16px;margin-top:16px}
+    .col{flex:1}
+    .log{background:#fafbfd;border-radius:8px;padding:10px;height:240px;overflow:auto;font-family:monospace;font-size:13px}
+    .meta{font-size:13px;color:var(--muted);margin-top:8px}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center}
+    .modal{width:380px;background:#ff6b6b;color:#fff;padding:18px;border-radius:10px;text-align:center}
+    .count{font-weight:700;font-size:30px;margin-top:6px}
+    .small{font-size:13px}
+    .maps{word-break:break-all;color:#fff;text-decoration:underline}
+    .hidden{display:none}
+    .footer{margin-top:14px;font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Accident Simulator — Demo</h1>
+    <p class="lead">Simulates an impact event and demonstrates the 10s dead-man countdown, IP-based location fetching, and multi-channel mock alerts.</p>
+
+    <div class="controls">
+      <button id="simulate" class="danger">Simulate Crash (or press <strong>C</strong>)</button>
+      <button id="force" class="muted">Send Alerts Now</button>
+      <button id="clearLog" class="muted">Clear Log</button>
+      <div style="flex:1"></div>
+      <div class="meta">Press <strong>Y</strong> to cancel when modal is open</div>
+    </div>
+
+    <div class="cols">
+      <div class="col">
+        <div style="margin-top:12px"><strong>Emergency Contacts</strong></div>
+        <div class="meta">(Demo only — no real SMS will be sent)</div>
+        <ul id="contacts">
+          <li>+91 9877308925</li>
+          <li>+91 9877308925</li>
+        </ul>
+        <div class="footer">Location is fetched from an IP-based API (ipapi.co). Maps link is generated from coordinates.</div>
+      </div>
+      <div class="col">
+        <div style="margin-top:12px"><strong>Event Log</strong></div>
+        <div id="log" class="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="font-size:18px;font-weight:700">Are you okay?</div>
+      <div class="small" style="opacity:0.95;margin-top:6px">Sending alerts in</div>
+      <div id="countdown" class="count">10</div>
+      <div style="margin-top:12px;display:flex;gap:10px;justify-content:center">
+        <button id="cancel" class="ok">I'm Okay — Cancel Alert</button>
+        <button id="sendNow" class="muted">Send Alerts Now</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const simulate = document.getElementById('simulate');
+    const force = document.getElementById('force');
+    const clearLog = document.getElementById('clearLog');
+    const modal = document.getElementById('modal');
+    const countdownEl = document.getElementById('countdown');
+    const cancel = document.getElementById('cancel');
+    const sendNow = document.getElementById('sendNow');
+    const logEl = document.getElementById('log');
+    const contacts = ['+91 9877308925','+91 9877308925'];
+
+    let timer = null; let remaining = 10;
+
+    function log(msg){
+      const line = document.createElement('div');
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      logEl.prepend(line);
+    }
+
+    async function fetchLocation(){
+      try{
+        const r = await fetch('https://ipapi.co/json/');
+        const j = await r.json();
+        return {lat:j.latitude, lon:j.longitude, city:j.city, country:j.country_name};
+      }catch(e){
+        return {lat:null,lon:null,city:null,country:null};
+      }
+    }
+
+    async function sendAlerts(location){
+      const maps = location.lat && location.lon ? `https://www.google.com/maps?q=${location.lat},${location.lon}` : 'Location unavailable';
+      const message = `Emergency: Vehicle crash detected at ${maps}`;
+      contacts.forEach(c => log(`SMS -> ${c}: ${message}`));
+      log('Emergency Call Initialized (mock)');
+      if(location.lat && location.lon) log(`Location: ${location.lat}, ${location.lon} (${location.city || 'N/A'})`);
+    }
+
+    function openModal(){
+      remaining = 10; countdownEl.textContent = remaining; modal.classList.remove('hidden');
+      log('Impact simulated — starting countdown');
+      timer = setInterval(async ()=>{
+        remaining -= 1; countdownEl.textContent = remaining;
+        if(remaining <= 0){
+          clearInterval(timer); modal.classList.add('hidden');
+          log('Countdown expired — sending alerts');
+          const loc = await fetchLocation(); await sendAlerts(loc);
+        }
+      },1000);
+    }
+
+    simulate.addEventListener('click', ()=> openModal());
+    force.addEventListener('click', async ()=>{ log('Manual send requested'); const loc = await fetchLocation(); await sendAlerts(loc); });
+    clearLog.addEventListener('click', ()=> logEl.innerHTML='');
+
+    cancel.addEventListener('click', ()=>{ clearInterval(timer); modal.classList.add('hidden'); log('User cancelled emergency'); });
+    sendNow.addEventListener('click', async ()=>{ clearInterval(timer); modal.classList.add('hidden'); log('Forced send via UI'); const loc = await fetchLocation(); await sendAlerts(loc); });
+
+    // Keyboard shortcuts inside browser: 'c' to simulate, 'y' to cancel
+    document.addEventListener('keydown',(e)=>{
+      if(e.key.toLowerCase()==='c') openModal();
+      if(e.key.toLowerCase()==='y' && !modal.classList.contains('hidden')) cancel.click();
+    });
+
+    // initial log
+    log('Demo ready — press Simulate Crash or press "C"');
+  </script>
+</body>
+</html>
